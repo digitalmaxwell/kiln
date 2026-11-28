@@ -246,7 +246,7 @@ def render_index(days: list[dict]) -> str:
   <p><strong>Awaiting designer spec.</strong> This is a bare, unstyled archive index, newest first. Visual design, layout, typography, color, and UX are owned by the Product Designer and are not invented here.</p>
   <header>
     <h1>Kiln</h1>
-    <p>A website of websites. Published daily.</p>
+    <p>A website of websites. Published weekly on Mondays.</p>
   </header>
   <main>
     <ol reversed>

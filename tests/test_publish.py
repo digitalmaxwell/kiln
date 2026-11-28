@@ -22,18 +22,18 @@ def load_jsonc(path: Path) -> dict:
 
 
 class IndexCopyTest(unittest.TestCase):
-    def test_generated_index_says_published_daily(self):
+    def test_generated_index_says_published_weekly(self):
         html = run.render_index(
             [{"date": "2026-11-27", "title": "Sample day (pipeline test)"}]
         )
-        self.assertIn("<p>A website of websites. Published daily.</p>", html)
+        self.assertIn("<p>A website of websites. Published weekly on Mondays.</p>", html)
         self.assertNotIn("Local prototype only", html)
         self.assertNotIn("nothing has been published", html)
         self.assertIn("<h1>Kiln</h1>", html)
 
     def test_checked_in_index_has_the_same_line(self):
         text = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("<p>A website of websites. Published daily.</p>", text)
+        self.assertIn("<p>A website of websites. Published weekly on Mondays.</p>", text)
         self.assertNotIn("nothing has been published", text)
 
     def test_committed_public_bundle_is_the_site_only(self):
@@ -51,7 +51,7 @@ class IndexCopyTest(unittest.TestCase):
         self.assertNotIn("logs/", blob)
         self.assertNotIn("/logs", blob)
         index = (public / "index.html").read_text(encoding="utf-8")
-        self.assertIn("<p>A website of websites. Published daily.</p>", index)
+        self.assertIn("<p>A website of websites. Published weekly on Mondays.</p>", index)
 
 
 class PublicBundleTest(unittest.TestCase):
@@ -59,7 +59,7 @@ class PublicBundleTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "index.html").write_text(
-                "<p>A website of websites. Published daily.</p>\n",
+                "<p>A website of websites. Published weekly on Mondays.</p>\n",
                 encoding="utf-8",
             )
             day = root / "sites" / "2026-11-27"
@@ -69,7 +69,7 @@ class PublicBundleTest(unittest.TestCase):
             (root / "run.py").write_text("print('source')\n", encoding="utf-8")
             workflow = root / ".github" / "workflows"
             workflow.mkdir(parents=True)
-            (workflow / "daily.yml").write_text("name: Daily\n", encoding="utf-8")
+            (workflow / "daily.yml").write_text("name: Weekly\n", encoding="utf-8")
             logs = root / "logs"
             logs.mkdir()
             (logs / "build.log").write_text("log\n", encoding="utf-8")
@@ -128,11 +128,34 @@ class CloudflareConfigTest(unittest.TestCase):
         self.assertIn("KILL_SWITCH", text)
         self.assertIn("exit 1", text)
 
-    def test_daily_workflow_keeps_cron_and_kill_switch(self):
+    def test_weekly_workflow_keeps_monday_cron_kill_switch_and_guarded_deploy(self):
         workflow = (ROOT / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
-        self.assertIn("cron: '0 13 * * *'", workflow)
+        self.assertIn("name: Weekly Kiln", workflow)
+        self.assertIn("workflow_dispatch", workflow)
+        self.assertIn("cron: '0 13 * * 1'", workflow)
+        self.assertNotIn("cron: '0 13 * * *'", workflow)
+        self.assertIn("9:00 AM ET", workflow)
         self.assertIn("KILL_SWITCH", workflow)
         self.assertIn("python3 run.py", workflow)
+        self.assertIn(
+            "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3",
+            workflow,
+        )
+        self.assertIn("command: deploy", workflow)
+        self.assertNotIn("pages deploy", workflow)
+        self.assertIn("needs.build.result == 'success'", workflow)
+        self.assertIn(
+            "needs.build.outputs.kill_switch != 'true' && needs.build.outputs.deploy_ready == 'true'",
+            workflow,
+        )
+        self.assertIn(
+            "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set. Skipping Cloudflare deploy.",
+            workflow,
+        )
+        self.assertNotIn('echo "$CF_TOKEN_PRESENT"', workflow)
+        self.assertNotIn('echo "$CF_ACCOUNT_PRESENT"', workflow)
+        self.assertNotIn("echo ${{ secrets.CLOUDFLARE_API_TOKEN }}", workflow)
+        self.assertNotIn("echo ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", workflow)
 
 
 if __name__ == "__main__":
