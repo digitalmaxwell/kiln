@@ -1,23 +1,25 @@
-# Daily Kiln build.
+# Weekly Kiln build.
 #
-# Schedule is 13:00 UTC (cron: '0 13 * * *').
+# Schedule is Monday 13:00 UTC (cron: '0 13 * * 1').
 # That is 8:00 AM America/New_York during EST.
 # During EDT, 13:00 UTC is 9:00 AM ET, not 8:00. 8:00 AM EDT would be 12:00 UTC.
 # DST drift is documented rather than handled with a second cron, to keep this workflow small.
 #
-# Deploy: a guarded Cloudflare Pages job is included but is a no-op until
-# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repo secrets exist.
+# Deploy: after a successful build, a step runs `wrangler deploy` against
+# wrangler.jsonc. It runs only when KILL_SWITCH is absent and both
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are set. Missing secrets
+# skip that step with a log line and do not fail the workflow.
 # It also skips when KILL_SWITCH is present at the repo root (owner: Maxwell).
 # This job never prints or commits secrets.
-# Going public at the host's free URL is approved; wiring stays inactive
-# until Maxwell connects a Cloudflare Pages project. Preferred path is
+# Minimum token permission: Workers Scripts: Edit on the account.
+# Going public at the host's free URL is approved. Preferred path is still
 # Cloudflare "Connect to Git" (no token). See README.
 
-name: Daily Kiln
+name: Weekly Kiln
 
 on:
   schedule:
-    - cron: '0 13 * * *'
+    - cron: '0 13 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -72,27 +74,35 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare secrets are not set. The deploy job will be a no-op."
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set. Skipping Cloudflare deploy."
           fi
 
-  # Guarded deploy. No-op without secrets or when KILL_SWITCH is present.
-  # Preferred alternative: Cloudflare Pages "Connect to Git" (no token in this repo).
+  # Guarded Worker deploy. Runs wrangler deploy against wrangler.jsonc only
+  # after a successful build, when KILL_SWITCH is absent and both Cloudflare
+  # secrets are set. Missing secrets skip the deploy step with a log line.
   deploy:
     needs: build
-    if: needs.build.outputs.kill_switch != 'true' && needs.build.outputs.deploy_ready == 'true'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Download built site
-        uses: actions/download-artifact@v4
-        with:
-          name: kiln-site
-          path: site
+      - name: Skip deploy because KILL_SWITCH is present
+        if: needs.build.outputs.kill_switch == 'true'
+        run: echo "KILL_SWITCH is present. Owner: Maxwell. Skipping Cloudflare deploy."
 
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+      - name: Skip deploy because Cloudflare secrets are not set
+        if: needs.build.outputs.deploy_ready != 'true'
+        run: echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set. Skipping Cloudflare deploy."
+
+      - name: Checkout
+        if: needs.build.outputs.kill_switch != 'true' && needs.build.outputs.deploy_ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Deploy to Cloudflare Workers
+        if: needs.build.outputs.kill_switch != 'true' && needs.build.outputs.deploy_ready == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site --project-name=kiln
+          command: deploy
